@@ -1,0 +1,43 @@
+{
+  "name": "indikriti-production",
+  "version": "1.0.0",
+  "description": "Production deployment for Indikriti e-commerce application",
+  "main": "proxy-server.js",
+  "scripts": {
+    "start": "node proxy-server.js",
+    "dev": "nodemon proxy-server.js",
+    "build": "npm run build:frontend && npm run prepare:backend",
+    "build:frontend": "cd indikriti_website && npm install && npm run build",
+    "prepare:backend": "cd backend && npm install --production",
+    "deploy": "npm run build && npm run start:production",
+    "start:production": "NODE_ENV=production node proxy-server.js",
+    "install:all": "npm install && cd indikriti_website && npm install && cd ../backend && npm install",
+    "setup:production": "npm run install:all && npm run build",
+    "health": "curl http://localhost/health",
+    "logs": "tail -f logs/production.log",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "http-proxy-middleware": "^2.0.6",
+    "compression": "^1.7.4",
+    "helmet": "^7.0.0",
+    "cors": "^2.8.5"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.1"
+  },
+  "keywords": [
+    "proxy",
+    "express",
+    "production",
+    "indikriti",
+    "ecommerce"
+  ],
+  "author": "Indikriti Team",
+  "license": "MIT",
+  "engines": {
+    "node": ">=16.0.0",
+    "npm": ">=8.0.0"
+  }
+}
