@@ -19,7 +19,30 @@ export const SocketProvider = ({ children }) => {
 
   useEffect(() => {
     // Initialize socket connection with enhanced configuration
-    const socketUrl = import.meta.env.VITE_API_URL?.replace('/api/v1', '') || 'http://localhost:5001';
+    const getSocketUrl = () => {
+      // Check if we have a specific socket URL configured
+      if (import.meta.env.VITE_SOCKET_URL && import.meta.env.VITE_SOCKET_URL.trim() !== '') {
+        return import.meta.env.VITE_SOCKET_URL;
+      }
+
+      // In production build mode, check if we're running locally (preview)
+      if (import.meta.env.PROD) {
+        const hostname = window.location.hostname;
+
+        // If running locally (preview mode), connect to backend server
+        if (hostname === 'localhost' || hostname === '127.0.0.1') {
+          return 'http://localhost:5001';
+        }
+
+        // For actual production deployment, use current origin
+        return window.location.origin;
+      }
+
+      // In development, use the API URL or fallback to localhost:5001
+      return import.meta.env.VITE_API_URL?.replace('/api/v1', '') || 'http://localhost:5001';
+    };
+
+    const socketUrl = getSocketUrl();
 
     const socketInstance = io(socketUrl, {
       transports: ['websocket', 'polling'],
