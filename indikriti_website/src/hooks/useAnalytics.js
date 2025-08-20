@@ -14,7 +14,14 @@ export const useAnalytics = () => {
         data: eventData,
         timestamp: new Date().toISOString(),
         sessionId: sessionStorage.getItem('session_id') || 'anonymous',
-        userId: localStorage.getItem('user')?.id || null,
+        userId: (() => {
+          try {
+            const user = JSON.parse(localStorage.getItem('user') || 'null');
+            return user?.id || null;
+          } catch {
+            return null;
+          }
+        })(),
       };
       
       events.push(event);

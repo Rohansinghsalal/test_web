@@ -3,7 +3,7 @@ import Navbar from './Navbar.jsx';
 
 const Layout = ({ children, currentPage = 'home', title, showBack = false, onBack }) => {
   const handleNavigation = (page, data) => {
-    console.log('Navigate to:', page, data);
+    console.log('Navigate to:', page, data || 'no data');
     
     // Handle different navigation scenarios
     switch (page) {

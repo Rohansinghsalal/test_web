@@ -46,7 +46,9 @@ const WalletRedemption = ({ orderTotal, onWalletAmountChange, disabled = false }
     }
   };
 
-  if (!user || wallet.balance <= 0) {
+  // For public website, show wallet redemption if there's a balance
+  // In a real app, you'd check if user is logged in
+  if (wallet.balance <= 0) {
     return null;
   }
 

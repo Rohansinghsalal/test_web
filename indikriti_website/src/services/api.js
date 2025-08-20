@@ -47,61 +47,10 @@ let adminToken = null;
 let isAuthenticating = false;
 
 const getAdminToken = async () => {
-  // Skip authentication in cloud environments where there's no backend
-  if (USE_MOCK_DATA || IS_CLOUD_ENV) {
-    console.log('🌐 Skipping admin authentication (cloud environment or mock data mode)');
-    return null;
-  }
-
-  if (adminToken) return adminToken;
-  if (isAuthenticating) {
-    // Wait for existing auth to complete
-    while (isAuthenticating) {
-      await new Promise(resolve => setTimeout(resolve, 100));
-    }
-    return adminToken;
-  }
-
-  try {
-    isAuthenticating = true;
-    console.log('🔐 Attempting admin authentication for API access...');
-
-    // Try common admin credentials
-    const credentials = [
-      { email: 'admin@example.com', password: 'admin123' },
-      { email: 'admin@admin.com', password: 'admin' },
-      { email: 'superadmin@example.com', password: 'admin123' }
-    ];
-
-    for (const cred of credentials) {
-      try {
-        const response = await fetch(`${API_BASE_URL}/auth/login`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(cred)
-        });
-
-        if (response.ok) {
-          const data = await response.json();
-          if (data.token) {
-            adminToken = data.token;
-            console.log('✅ Admin authentication successful');
-            return adminToken;
-          }
-        }
-      } catch (error) {
-        continue; // Try next credential
-      }
-    }
-
-    console.log('❌ Admin authentication failed with all credentials');
-    return null;
-  } catch (error) {
-    console.log('💥 Admin authentication error:', error.message);
-    return null;
-  } finally {
-    isAuthenticating = false;
-  }
+  // For public e-commerce website, skip admin authentication
+  // Users should be able to browse products without authentication
+  console.log('🌐 Skipping admin authentication (public e-commerce website)');
+  return null;
 };
 
 // Helper function to get auth headers with admin fallback
@@ -185,22 +134,9 @@ export const fetchProducts = async (filters = {}) => {
       return await processProductsResponse(result);
     }
     
-    // If we get 401/403, try refreshing auth token
+    // For public website, don't retry authentication on 401/403
     if (result.status === 401 || result.status === 403) {
-      console.log('🔐 Authentication failed, refreshing token and retrying...');
-      adminToken = null; // Clear cached token
-
-      // Retry once with fresh token
-      const newHeaders = await getApiHeaders();
-      if (newHeaders.Authorization && newHeaders.Authorization !== headers.Authorization) {
-        console.log('🔄 Retrying with fresh token...');
-        const retryResult = await makeApiRequest(url);
-        if (retryResult.success) {
-          return await processProductsResponse(retryResult);
-        }
-      }
-
-      console.log('🔐 Authentication required for products endpoint, using mock data');
+      console.log('🔐 Authentication required but skipped for public website, using mock data');
     } else if (result.status === 404) {
       console.log('🚫 Products endpoint not found, check backend routes');
     }
@@ -415,50 +351,20 @@ export const fetchCustomerReviews = async () => {
   return customerReviews;
 };
 
-// Authentication APIs
+// Authentication APIs - For public e-commerce website
 export const loginUser = async (email, password) => {
-  if (USE_MOCK_DATA) {
-    console.log('🔐 Using mock login');
-    return {
-      user: {
-        id: '1',
-        email,
-        name: email.split('@')[0],
-        wallet: 100,
-        referralCode: email.split('@')[0].toUpperCase() + '123',
-      },
-      token: 'mock-jwt-token'
-    };
-  }
-
-  try {
-    const result = await makeApiRequest(`${API_BASE_URL}/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-    });
-
-    if (result.success) {
-      const data = result.data;
-      if (data.success && data.data) {
-        return data.data;
-      }
-    }
-    
-    throw new Error('Login failed');
-  } catch (error) {
-    console.log('🔐 Backend auth not available, using mock login');
-    return {
-      user: {
-        id: '1',
-        email,
-        name: email.split('@')[0],
-        wallet: 100,
-        referralCode: email.split('@')[0].toUpperCase() + '123',
-      },
-      token: 'mock-jwt-token'
-    };
-  }
+  // For public website, always use mock login without backend calls
+  console.log('🔐 Using mock login for public website');
+  return {
+    user: {
+      id: '1',
+      email,
+      name: email.split('@')[0],
+      wallet: 100,
+      referralCode: email.split('@')[0].toUpperCase() + '123',
+    },
+    token: 'mock-jwt-token'
+  };
 };
 
 export const registerUser = async (email, password, name, referralCode) => {
