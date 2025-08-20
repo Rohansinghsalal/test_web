@@ -79,7 +79,13 @@ export default function OfflineTestComponent() {
   const toggleOfflineMode = () => {
     const newOfflineMode = !isOffline;
     OfflineStorageService.setOfflineMode(newOfflineMode);
-    toast.info(`Switched to ${newOfflineMode ? 'offline' : 'online'} mode`);
+    toast(`Switched to ${newOfflineMode ? 'offline' : 'online'} mode`, {
+      icon: 'ℹ️',
+      style: {
+        background: '#3b82f6',
+        color: 'white',
+      },
+    });
   };
 
   const clearOfflineData = () => {

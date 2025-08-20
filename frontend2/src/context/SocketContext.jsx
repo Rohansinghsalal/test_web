@@ -18,43 +18,72 @@ export const SocketProvider = ({ children }) => {
   const [inventoryUpdates, setInventoryUpdates] = useState([]);
 
   useEffect(() => {
-    // Initialize socket connection with enhanced configuration
+    // Initialize socket connection with enhanced production configuration
     const getSocketUrl = () => {
       // Check if we have a specific socket URL configured
       if (import.meta.env.VITE_SOCKET_URL && import.meta.env.VITE_SOCKET_URL.trim() !== '') {
+        console.log('🔧 Using configured Socket.IO URL:', import.meta.env.VITE_SOCKET_URL);
         return import.meta.env.VITE_SOCKET_URL;
       }
 
       // In production build mode, check if we're running locally (preview)
       if (import.meta.env.PROD) {
         const hostname = window.location.hostname;
+        console.log('🌐 Production mode detected, hostname:', hostname);
 
         // If running locally (preview mode), connect to backend server
         if (hostname === 'localhost' || hostname === '127.0.0.1') {
+          console.log('🏠 Local preview mode, using localhost backend');
           return 'http://localhost:5001';
         }
 
         // For actual production deployment, use current origin
-        return window.location.origin;
+        const socketUrl = window.location.origin;
+        console.log('🚀 Production deployment, using origin:', socketUrl);
+        return socketUrl;
       }
 
       // In development, use the API URL or fallback to localhost:5001
-      return import.meta.env.VITE_API_URL?.replace('/api/v1', '') || 'http://localhost:5001';
+      const devUrl = import.meta.env.VITE_API_URL?.replace('/api/v1', '') || 'http://localhost:5001';
+      console.log('🛠️ Development mode, using URL:', devUrl);
+      return devUrl;
     };
 
     const socketUrl = getSocketUrl();
+    console.log('🔌 Initializing Socket.IO connection to:', socketUrl);
 
-    const socketInstance = io(socketUrl, {
-      transports: ['websocket', 'polling'],
-      timeout: 20000,
+    // Enhanced configuration for production compatibility
+    const socketOptions = {
+      // Transport configuration - try polling first for better compatibility
+      transports: ['polling', 'websocket'],
+
+      // Timeout and reconnection settings
+      timeout: 30000, // Increased timeout for production
       reconnection: true,
-      reconnectionAttempts: 5,
-      reconnectionDelay: 1000,
-      reconnectionDelayMax: 5000,
-      maxReconnectionAttempts: 5,
+      reconnectionAttempts: 10, // More attempts for production
+      reconnectionDelay: 2000, // Longer delay between attempts
+      reconnectionDelayMax: 10000, // Max delay
+      maxReconnectionAttempts: 10,
+
+      // Connection settings
       forceNew: false,
-      withCredentials: true
-    });
+      withCredentials: true,
+
+      // Additional production settings
+      upgrade: true, // Allow transport upgrades
+      rememberUpgrade: true, // Remember successful upgrades
+
+      // Query parameters for debugging
+      query: {
+        timestamp: Date.now(),
+        client: 'admin-panel'
+      }
+    };
+
+    // Log configuration for debugging
+    console.log('🔧 Socket.IO options:', socketOptions);
+
+    const socketInstance = io(socketUrl, socketOptions);
 
     socketInstance.on('connect', () => {
       console.log('✅ Socket.IO: Connected successfully - ID:', socketInstance.id);
@@ -135,13 +164,22 @@ export const SocketProvider = ({ children }) => {
           toast.warning(`Stock removed: ${data.product_name} (-${data.quantity_removed})`);
           break;
         case 'stock-reduction':
-          toast.info(`Stock sold: ${data.product_name} (-${data.quantity_sold})`);
+          toast(`Stock sold: ${data.product_name} (-${data.quantity_sold})`, {
+            icon: 'ℹ️',
+            style: { background: '#3b82f6', color: 'white' }
+          });
           break;
         case 'stock-update':
-          toast.info(`Stock updated: ${data.product_name} (${data.new_quantity})`);
+          toast(`Stock updated: ${data.product_name} (${data.new_quantity})`, {
+            icon: 'ℹ️',
+            style: { background: '#3b82f6', color: 'white' }
+          });
           break;
         default:
-          toast.info(`Inventory updated: ${data.product_name}`);
+          toast(`Inventory updated: ${data.product_name}`, {
+            icon: 'ℹ️',
+            style: { background: '#3b82f6', color: 'white' }
+          });
       }
     });
 
@@ -149,12 +187,66 @@ export const SocketProvider = ({ children }) => {
     socketInstance.on('transaction-completed', (data) => {
       console.log('Transaction completed:', data);
       toast.success(`Transaction completed: ${data.transaction.transaction_number}`);
+
+      // Trigger inventory refresh
+      if (window.location.pathname.includes('/inventory')) {
+        window.location.reload();
+      }
+    });
+
+    // Listen for invoice updates
+    socketInstance.on('invoice-generated', (data) => {
+      console.log('Invoice generated:', data);
+      toast.success(`Invoice ${data.invoice_number} generated successfully!`);
+
+      // Trigger invoice list refresh if on invoices page
+      if (window.location.pathname.includes('/invoices')) {
+        window.dispatchEvent(new CustomEvent('invoice-updated', { detail: data }));
+      }
+    });
+
+    socketInstance.on('invoice-status-updated', (data) => {
+      console.log('Invoice status updated:', data);
+      toast(`Invoice ${data.invoice_number} status: ${data.status}`, {
+        icon: '📄',
+        style: { background: '#10b981', color: 'white' }
+      });
+
+      // Trigger invoice list refresh if on invoices page
+      if (window.location.pathname.includes('/invoices')) {
+        window.dispatchEvent(new CustomEvent('invoice-updated', { detail: data }));
+      }
+    });
+
+    socketInstance.on('invoice-sent', (data) => {
+      console.log('Invoice sent:', data);
+      toast.success(`Invoice ${data.invoice_number} sent to ${data.recipient_email}`);
+
+      // Trigger invoice list refresh if on invoices page
+      if (window.location.pathname.includes('/invoices')) {
+        window.dispatchEvent(new CustomEvent('invoice-updated', { detail: data }));
+      }
+    });
+
+    socketInstance.on('invoice-payment-received', (data) => {
+      console.log('Invoice payment received:', data);
+      toast.success(`Payment received for invoice ${data.invoice_number}!`);
+
+      // Trigger invoice list refresh if on invoices page
+      if (window.location.pathname.includes('/invoices')) {
+        window.dispatchEvent(new CustomEvent('invoice-updated', { detail: data }));
+      }
     });
 
     // Cleanup on unmount
     return () => {
       socketInstance.emit('leave', 'inventory');
       socketInstance.emit('leave', 'pos');
+      socketInstance.emit('leave', 'invoices');
+      socketInstance.off('invoice-generated');
+      socketInstance.off('invoice-status-updated');
+      socketInstance.off('invoice-sent');
+      socketInstance.off('invoice-payment-received');
       socketInstance.disconnect();
     };
   }, []);

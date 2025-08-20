@@ -101,10 +101,32 @@ const login = async (req, res) => {
       userType: 'admin'
     });
   } catch (err) {
-    console.error('Login error:', err);
+    console.error('Login error details:', {
+      message: err.message,
+      stack: err.stack,
+      name: err.name
+    });
+
+    // Handle specific error types
+    if (err.name === 'SequelizeConnectionError') {
+      return res.status(500).json({
+        success: false,
+        message: 'Database connection error'
+      });
+    }
+
+    if (err.name === 'SequelizeValidationError') {
+      return res.status(400).json({
+        success: false,
+        message: 'Validation error',
+        errors: err.errors?.map(e => e.message) || []
+      });
+    }
+
     return res.status(500).json({
       success: false,
-      message: 'Server error during login'
+      message: 'Server error during login',
+      ...(process.env.NODE_ENV === 'development' && { error: err.message })
     });
   }
 };

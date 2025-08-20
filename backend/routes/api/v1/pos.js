@@ -53,11 +53,21 @@ router.get('/customers/search', permissionMiddleware('pos:view'), POSController.
 
 // Public routes for testing (remove authentication for now)
 router.get('/available-products', POSController.getAvailableProducts);
+router.get('/available-products-enhanced', POSController.getAvailableProductsEnhanced);
 router.get('/search-products', POSController.searchProducts);
 router.post('/check-stock', POSController.checkStockAvailability);
+router.post('/check-stock-enhanced', POSController.checkStockAvailabilityEnhanced);
 router.post('/process-transaction', POSController.processTransaction);
+router.post('/process-transaction-enhanced', POSController.processTransactionEnhanced);
 router.get('/transaction-history', POSController.getTransactionHistory);
+router.put('/transactions/:transactionId/delivery-status', POSController.updateDeliveryStatus);
 router.post('/quick-customer', permissionMiddleware('pos:create'), validateRequest(), POSController.createQuickCustomer);
+
+// Invoice management routes
+router.post('/transactions/:transactionId/generate-invoice', POSController.generateInvoiceForTransaction);
+router.get('/transactions/:transactionId/invoice', POSController.getTransactionInvoice);
+router.get('/invoices', POSController.getInvoices);
+router.put('/invoices/:invoiceId/status', POSController.updateInvoiceStatus);
 
 // POS transactions
 router.post('/transactions', authenticateToken, validateTransaction, POSController.createTransaction);

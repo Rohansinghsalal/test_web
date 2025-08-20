@@ -93,6 +93,51 @@ const POSTransaction = sequelize.define('POSTransaction', {
       model: 'companies',
       key: 'id'
     }
+  },
+  // Delivery-related fields
+  is_home_delivery: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+    comment: 'Whether this transaction includes home delivery'
+  },
+  delivery_date: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    comment: 'Scheduled delivery date'
+  },
+  delivery_time: {
+    type: DataTypes.STRING(50),
+    allowNull: true,
+    comment: 'Scheduled delivery time slot'
+  },
+  delivery_address: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+    comment: 'Delivery address for home delivery'
+  },
+  delivery_charge: {
+    type: DataTypes.DECIMAL(10, 2),
+    allowNull: false,
+    defaultValue: 0.00,
+    comment: 'Delivery charge amount'
+  },
+  delivery_status: {
+    type: DataTypes.ENUM('pending', 'scheduled', 'in_transit', 'delivered', 'failed', 'cancelled'),
+    allowNull: true,
+    comment: 'Delivery status for home delivery orders'
+  },
+  delivery_notes: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+    comment: 'Special delivery instructions'
+  },
+  // Invoice auto-generation flag
+  auto_generate_invoice: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: true,
+    comment: 'Whether to automatically generate invoice for this transaction'
   }
 }, {
   tableName: 'pos_transactions',

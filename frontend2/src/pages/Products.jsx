@@ -31,13 +31,41 @@ const Products = () => {
 
       if (response.ok) {
         const data = await response.json();
-        setProducts(data.data || []);
+        console.log('Products API Response:', data);
+
+        // Handle different response structures
+        let productsArray = [];
+        if (data.success && Array.isArray(data.data)) {
+          productsArray = data.data;
+        } else if (Array.isArray(data.data)) {
+          productsArray = data.data;
+        } else if (Array.isArray(data)) {
+          productsArray = data;
+        } else {
+          console.warn('Unexpected data structure:', data);
+          productsArray = [];
+        }
+
+        console.log('Processed products array:', productsArray);
+        setProducts(productsArray);
+
+        if (productsArray.length === 0) {
+          toast('No products found', {
+            icon: 'ℹ️',
+            style: {
+              background: '#3b82f6',
+              color: 'white',
+            },
+          });
+        }
       } else {
-        toast.error('Failed to fetch products');
+        const errorData = await response.json().catch(() => ({}));
+        console.error('API Error Response:', errorData);
+        toast.error(errorData.message || 'Failed to fetch products');
       }
     } catch (error) {
       console.error('Error fetching products:', error);
-      toast.error('Error loading products');
+      toast.error('Error loading products: ' + error.message);
     } finally {
       setLoading(false);
     }

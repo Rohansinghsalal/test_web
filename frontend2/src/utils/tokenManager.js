@@ -5,7 +5,31 @@
 
 import axios from 'axios';
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001/api/v1';
+// Dynamic API URL resolution for production compatibility
+const getApiBaseUrl = () => {
+  // Use environment variable if available
+  if (import.meta.env.VITE_API_URL) {
+    return import.meta.env.VITE_API_URL;
+  }
+
+  // In production, construct URL from current origin
+  if (import.meta.env.PROD) {
+    const hostname = window.location.hostname;
+
+    // If running locally (preview mode), use localhost backend
+    if (hostname === 'localhost' || hostname === '127.0.0.1') {
+      return 'http://localhost:5001/api/v1';
+    }
+
+    // For production deployment, use same origin with /api/v1 path
+    return `${window.location.origin}/api/v1`;
+  }
+
+  // Development fallback
+  return 'http://localhost:5001/api/v1';
+};
+
+const API_BASE_URL = getApiBaseUrl();
 
 class TokenManager {
   constructor() {

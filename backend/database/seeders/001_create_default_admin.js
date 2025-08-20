@@ -7,6 +7,16 @@ const bcrypt = require('bcryptjs');
 module.exports = {
   up: async (queryInterface, Sequelize) => {
     try {
+      // Check if admins table exists
+      const tableExists = await queryInterface.showAllTables().then(tables =>
+        tables.includes('admins')
+      );
+
+      if (!tableExists) {
+        console.log('⚠️  admins table does not exist, skipping seeder');
+        return;
+      }
+
       // Check if any admin already exists
       const existingAdmins = await queryInterface.sequelize.query(
         'SELECT COUNT(*) as count FROM admins WHERE is_super_admin = 1',
@@ -14,7 +24,7 @@ module.exports = {
       );
 
       if (existingAdmins[0].count > 0) {
-        console.log('Super admin already exists, skipping seeder...');
+        console.log('✅ Super admin already exists, skipping seeder...');
         return;
       }
 

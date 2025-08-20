@@ -45,6 +45,10 @@ try {
   db.Product = require('./Product');
   db.ProductImage = require('./ProductImage');
 
+  // Import new models for enhanced POS functionality
+  db.InvoiceSequence = require('./InvoiceSequence');
+  db.StockMovement = require('./StockMovement');
+
   logger.info('Product models imported successfully');
 } catch (error) {
   logger.error('Error manually importing models:', error);

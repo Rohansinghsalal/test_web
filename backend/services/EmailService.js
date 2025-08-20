@@ -246,13 +246,184 @@ class EmailService {
       if (!this.emailConfig.enabled) {
         return false;
       }
-      
+
       await this.transporter.verify();
       return true;
     } catch (error) {
       logger.error('Email service connection error:', error);
       return false;
     }
+  }
+
+  /**
+   * Send invoice report email
+   * @param {Object} reportData - Report data
+   * @returns {Promise<Object>} - Send result
+   */
+  async sendInvoiceReport(reportData) {
+    try {
+      const {
+        recipients,
+        reportType,
+        period,
+        excelBuffer,
+        statistics
+      } = reportData;
+
+      const subject = this.generateReportSubject(reportType, period);
+      const html = this.generateReportHTML(reportType, period, statistics);
+
+      const attachments = [];
+      if (excelBuffer) {
+        attachments.push({
+          filename: `invoice_report_${reportType}_${period}_${new Date().toISOString().split('T')[0]}.xlsx`,
+          content: excelBuffer,
+          contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        });
+      }
+
+      return await this.sendEmail({
+        to: recipients.join(', '),
+        subject,
+        html,
+        attachments
+      });
+
+    } catch (error) {
+      logger.error('Failed to send invoice report:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Generate report subject
+   * @param {string} reportType - Report type
+   * @param {string} period - Report period
+   * @returns {string} - Email subject
+   */
+  generateReportSubject(reportType, period) {
+    const periodText = period.charAt(0).toUpperCase() + period.slice(1);
+    const date = new Date().toLocaleDateString();
+    return `${periodText} Invoice Report - ${date}`;
+  }
+
+  /**
+   * Generate report HTML content
+   * @param {string} reportType - Report type
+   * @param {string} period - Report period
+   * @param {Object} statistics - Report statistics
+   * @returns {string} - HTML content
+   */
+  generateReportHTML(reportType, period, statistics) {
+    const {
+      totalInvoices = 0,
+      totalRevenue = 0,
+      paidInvoices = 0,
+      pendingInvoices = 0,
+      overdueInvoices = 0,
+      pendingAmount = 0
+    } = statistics || {};
+
+    const paymentRate = totalInvoices > 0 ? ((paidInvoices / totalInvoices) * 100).toFixed(1) : 0;
+
+    return `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="utf-8">
+        <title>Invoice Report</title>
+        <style>
+          body { font-family: Arial, sans-serif; margin: 0; padding: 20px; background-color: #f5f5f5; }
+          .container { max-width: 600px; margin: 0 auto; background-color: white; padding: 30px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+          .header { text-align: center; margin-bottom: 30px; border-bottom: 2px solid #2563eb; padding-bottom: 20px; }
+          .header h1 { color: #2563eb; margin: 0; font-size: 28px; }
+          .header p { color: #666; margin: 5px 0; font-size: 16px; }
+          .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; margin: 30px 0; }
+          .stat-card { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 20px; border-radius: 8px; text-align: center; }
+          .stat-card.revenue { background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); }
+          .stat-card.pending { background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%); }
+          .stat-card.overdue { background: linear-gradient(135deg, #fa709a 0%, #fee140 100%); }
+          .stat-value { font-size: 24px; font-weight: bold; margin-bottom: 5px; }
+          .stat-label { font-size: 14px; opacity: 0.9; }
+          .summary { background-color: #f8f9fa; padding: 25px; border-radius: 8px; margin: 25px 0; border-left: 4px solid #2563eb; }
+          .summary h3 { margin-top: 0; color: #2563eb; font-size: 20px; }
+          .summary-item { display: flex; justify-content: space-between; margin: 10px 0; padding: 8px 0; border-bottom: 1px solid #e9ecef; }
+          .summary-item:last-child { border-bottom: none; }
+          .footer { text-align: center; margin-top: 30px; padding-top: 20px; border-top: 1px solid #eee; color: #666; font-size: 12px; }
+          .highlight { color: #2563eb; font-weight: bold; }
+        </style>
+      </head>
+      <body>
+        <div class="container">
+          <div class="header">
+            <h1>📊 Invoice Report</h1>
+            <p>${period.charAt(0).toUpperCase() + period.slice(1)} Report</p>
+            <p>${new Date().toLocaleDateString('en-IN', {
+              weekday: 'long',
+              year: 'numeric',
+              month: 'long',
+              day: 'numeric'
+            })}</p>
+          </div>
+
+          <div class="stats">
+            <div class="stat-card">
+              <div class="stat-value">${totalInvoices}</div>
+              <div class="stat-label">📄 Total Invoices</div>
+            </div>
+            <div class="stat-card revenue">
+              <div class="stat-value">₹${totalRevenue.toLocaleString('en-IN')}</div>
+              <div class="stat-label">💰 Total Revenue</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-value">${paidInvoices}</div>
+              <div class="stat-label">✅ Paid Invoices</div>
+            </div>
+            <div class="stat-card pending">
+              <div class="stat-value">${pendingInvoices}</div>
+              <div class="stat-label">⏳ Pending Invoices</div>
+            </div>
+          </div>
+
+          <div class="summary">
+            <h3>📈 Summary & Insights</h3>
+            <div class="summary-item">
+              <span>Payment Success Rate:</span>
+              <span class="highlight">${paymentRate}%</span>
+            </div>
+            <div class="summary-item">
+              <span>Overdue Invoices:</span>
+              <span class="highlight">${overdueInvoices}</span>
+            </div>
+            <div class="summary-item">
+              <span>Pending Amount:</span>
+              <span class="highlight">₹${pendingAmount.toLocaleString('en-IN')}</span>
+            </div>
+            <div class="summary-item">
+              <span>Average Invoice Value:</span>
+              <span class="highlight">₹${totalInvoices > 0 ? (totalRevenue / totalInvoices).toLocaleString('en-IN', {maximumFractionDigits: 0}) : 0}</span>
+            </div>
+            <div class="summary-item">
+              <span>Report Generated:</span>
+              <span class="highlight">${new Date().toLocaleString('en-IN')}</span>
+            </div>
+          </div>
+
+          <p style="background-color: #e3f2fd; padding: 15px; border-radius: 6px; margin: 20px 0;">
+            📎 <strong>Attachment:</strong> Detailed invoice report is attached as an Excel file with complete transaction data and analysis.
+          </p>
+
+          <div class="footer">
+            <p>🤖 This is an automated report from your Invoice Management System.</p>
+            <p>For questions or support, please contact your system administrator.</p>
+            <p style="margin-top: 10px; font-size: 10px; color: #999;">
+              Generated by Indikriti Invoice Management System v2.0
+            </p>
+          </div>
+        </div>
+      </body>
+      </html>
+    `;
   }
 }
 

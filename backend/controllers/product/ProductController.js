@@ -783,7 +783,8 @@ exports.getProductById = async (req, res) => {
   }
 };
 
-exports.createProduct = async (req, res) => {
+// Duplicate createProduct method removed - using the first one above
+// exports.createProduct = async (req, res) => {
   try {
     const {
       product_id,
@@ -996,7 +997,7 @@ exports.createProduct = async (req, res) => {
       details: process.env.NODE_ENV === 'development' ? error.stack : undefined
     });
   }
-};
+}; */
 
 exports.updateProduct = async (req, res) => {
   try {

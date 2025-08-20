@@ -484,7 +484,13 @@ export default function POSTerminal({ onProcessSale }) {
     }
 
     if (syncStatus.isSyncing) {
-      toast.info('Sync already in progress');
+      toast('Sync already in progress', {
+        icon: 'ℹ️',
+        style: {
+          background: '#3b82f6',
+          color: 'white',
+        },
+      });
       return;
     }
 

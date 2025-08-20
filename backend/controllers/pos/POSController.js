@@ -4,11 +4,12 @@
 
 const { validationResult } = require('express-validator');
 const logger = require('../../utils/logger');
-const { POSTransaction, POSTransactionItem, POSPayment, PaymentMethod, Product, Customer, Admin } = require('../../models');
+const { POSTransaction, POSTransactionItem, POSPayment, PaymentMethod, Product, Customer, Admin, StockMovement } = require('../../models');
 const { Op } = require('sequelize');
 const { sequelize } = require('../../database/connection');
 const POSService = require('../../services/POSService');
 const RealTimeInventoryService = require('../../services/RealTimeInventoryService');
+const EnhancedInvoiceService = require('../../services/EnhancedInvoiceService');
 
 /**
  * Get all available products for POS (only in-stock items)
@@ -127,6 +128,544 @@ exports.processTransaction = async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Failed to process transaction',
+      error: error.message
+    });
+  }
+};
+
+/**
+ * Enhanced process transaction with delivery options and automatic invoice generation
+ */
+exports.processTransactionEnhanced = async (req, res) => {
+  const transaction = await sequelize.transaction();
+
+  try {
+    const {
+      items,
+      customer_id,
+      customer_name,
+      customer_phone,
+      customer_email,
+      subtotal,
+      tax_amount = 0,
+      discount_amount = 0,
+      notes,
+      payment_method_id,
+      payment_amount,
+      payment_reference,
+      // Delivery options
+      is_home_delivery = false,
+      delivery_date,
+      delivery_time,
+      delivery_address,
+      delivery_charge = 0,
+      delivery_notes,
+      // Invoice options
+      auto_generate_invoice = true
+    } = req.body;
+
+    // Validate required fields
+    if (!items || !Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Items are required'
+      });
+    }
+
+    if (!payment_method_id || !payment_amount) {
+      return res.status(400).json({
+        success: false,
+        message: 'Payment method and amount are required'
+      });
+    }
+
+    // Validate delivery data if home delivery is selected
+    if (is_home_delivery) {
+      if (!delivery_address) {
+        return res.status(400).json({
+          success: false,
+          message: 'Delivery address is required for home delivery'
+        });
+      }
+      if (!delivery_date) {
+        return res.status(400).json({
+          success: false,
+          message: 'Delivery date is required for home delivery'
+        });
+      }
+    }
+
+    // Prepare transaction items and validate stock
+    const transactionItems = [];
+    let calculatedSubtotal = 0;
+
+    for (const item of items) {
+      const product = await Product.findByPk(item.product_id, { transaction });
+
+      if (!product) {
+        throw new Error(`Product with ID ${item.product_id} not found`);
+      }
+
+      if (!product.canOrderQuantity(item.quantity)) {
+        throw new Error(`Insufficient stock for product: ${product.name}. Available: ${product.stock_quantity}, Required: ${item.quantity}`);
+      }
+
+      const lineTotal = parseFloat(item.quantity) * parseFloat(item.unit_price) - parseFloat(item.discount_amount || 0);
+      calculatedSubtotal += lineTotal;
+
+      transactionItems.push({
+        product_id: item.product_id,
+        product_name: product.name,
+        product_sku: product.sku,
+        quantity: item.quantity,
+        unit_price: item.unit_price,
+        discount_amount: item.discount_amount || 0,
+        line_total: lineTotal
+      });
+    }
+
+    // Calculate total amount including delivery charge
+    const totalAmount = calculatedSubtotal + parseFloat(tax_amount) - parseFloat(discount_amount) + parseFloat(delivery_charge);
+
+    // Validate payment amount
+    if (parseFloat(payment_amount) < totalAmount) {
+      return res.status(400).json({
+        success: false,
+        message: `Insufficient payment amount. Required: ₹${totalAmount}, Provided: ₹${payment_amount}`
+      });
+    }
+
+    // Create POS transaction
+    const posTransaction = await POSTransaction.create({
+      customer_id: customer_id || null,
+      customer_name: customer_name || 'Walk-in Customer',
+      customer_phone: customer_phone || null,
+      customer_email: customer_email || null,
+      subtotal: calculatedSubtotal,
+      tax_amount: parseFloat(tax_amount),
+      discount_amount: parseFloat(discount_amount),
+      total_amount: totalAmount,
+      status: 'completed',
+      payment_status: 'paid',
+      notes,
+      cashier_id: req.user?.id || 1,
+      company_id: req.user?.companyId || 1,
+      // Delivery fields
+      is_home_delivery,
+      delivery_date: is_home_delivery ? new Date(delivery_date) : null,
+      delivery_time: is_home_delivery ? delivery_time : null,
+      delivery_address: is_home_delivery ? delivery_address : null,
+      delivery_charge: parseFloat(delivery_charge),
+      delivery_status: is_home_delivery ? 'pending' : null,
+      delivery_notes: is_home_delivery ? delivery_notes : null,
+      auto_generate_invoice
+    }, { transaction });
+
+    // Create transaction items and update stock
+    for (const item of transactionItems) {
+      await POSTransactionItem.create({
+        transaction_id: posTransaction.id,
+        ...item
+      }, { transaction });
+
+      // Create stock movement
+      await StockMovement.createSaleMovement(
+        item.product_id,
+        item.quantity,
+        posTransaction.id,
+        {
+          created_by: req.user?.id || 1,
+          company_id: req.user?.companyId || 1,
+          transaction
+        }
+      );
+    }
+
+    // Create payment record
+    await POSPayment.create({
+      transaction_id: posTransaction.id,
+      payment_method_id,
+      amount: payment_amount,
+      reference_number: payment_reference,
+      status: 'completed'
+    }, { transaction });
+
+    await transaction.commit();
+
+    // Generate invoice if requested
+    let invoice = null;
+    if (auto_generate_invoice) {
+      try {
+        invoice = await EnhancedInvoiceService.generateInvoiceForTransaction(posTransaction.id);
+      } catch (invoiceError) {
+        logger.error('Failed to generate invoice:', invoiceError);
+        // Don't fail the transaction if invoice generation fails
+      }
+    }
+
+    res.status(201).json({
+      success: true,
+      message: 'Transaction processed successfully',
+      data: {
+        transaction: posTransaction,
+        invoice: invoice,
+        change_amount: parseFloat(payment_amount) - totalAmount
+      }
+    });
+
+  } catch (error) {
+    await transaction.rollback();
+    logger.error('Error in processTransactionEnhanced:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to process transaction',
+      error: error.message
+    });
+  }
+};
+
+/**
+ * Update delivery status for home delivery orders
+ */
+exports.updateDeliveryStatus = async (req, res) => {
+  try {
+    const { transactionId } = req.params;
+    const { delivery_status, delivery_notes } = req.body;
+
+    const validStatuses = ['pending', 'scheduled', 'in_transit', 'delivered', 'failed', 'cancelled'];
+    if (!validStatuses.includes(delivery_status)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid delivery status'
+      });
+    }
+
+    const transaction = await POSTransaction.findByPk(transactionId);
+    if (!transaction) {
+      return res.status(404).json({
+        success: false,
+        message: 'Transaction not found'
+      });
+    }
+
+    if (!transaction.is_home_delivery) {
+      return res.status(400).json({
+        success: false,
+        message: 'Transaction is not a home delivery order'
+      });
+    }
+
+    await transaction.update({
+      delivery_status,
+      delivery_notes: delivery_notes || transaction.delivery_notes
+    });
+
+    res.json({
+      success: true,
+      message: 'Delivery status updated successfully',
+      data: transaction
+    });
+
+  } catch (error) {
+    logger.error('Error in updateDeliveryStatus:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to update delivery status',
+      error: error.message
+    });
+  }
+};
+
+/**
+ * Get available products for POS (excluding out of stock and hidden products)
+ */
+exports.getAvailableProductsEnhanced = async (req, res) => {
+  try {
+    const { brand, category, search, page = 1, limit = 50 } = req.query;
+    const offset = (page - 1) * limit;
+
+    const where = {
+      is_deleted: false,
+      status: 'active',
+      is_visible_in_pos: true
+    };
+
+    // Add brand filter
+    if (brand) {
+      where.brand = brand;
+    }
+
+    // Add category filter (simplified for now)
+    if (category) {
+      where[Op.or] = [
+        { indikriti_category_id: category },
+        { winsomelane_category_id: category }
+      ];
+    }
+
+    // Add search filter
+    if (search) {
+      where[Op.or] = [
+        { name: { [Op.like]: `%${search}%` } },
+        { sku: { [Op.like]: `%${search}%` } },
+        { product_id: { [Op.like]: `%${search}%` } }
+      ];
+    }
+
+    // Exclude out of stock products
+    where.stock_status = { [Op.ne]: 'out_of_stock' };
+
+    const { count, rows } = await Product.findAndCountAll({
+      where,
+      limit: parseInt(limit),
+      offset: parseInt(offset),
+      order: [['name', 'ASC']],
+      attributes: [
+        'id', 'product_id', 'sku', 'name', 'description',
+        'mrp', 'selling_price', 'stock_quantity', 'stock_status',
+        'minimum_order_quantity', 'maximum_order_quantity',
+        'is_stock_managed', 'low_stock_threshold'
+      ]
+    });
+
+    // Ensure numeric fields are properly typed
+    const processedProducts = rows.map(product => ({
+      ...product.toJSON(),
+      mrp: parseFloat(product.mrp) || 0,
+      selling_price: parseFloat(product.selling_price) || 0,
+      stock_quantity: parseInt(product.stock_quantity) || 0,
+      minimum_order_quantity: parseInt(product.minimum_order_quantity) || 1,
+      maximum_order_quantity: product.maximum_order_quantity ? parseInt(product.maximum_order_quantity) : null,
+      low_stock_threshold: parseInt(product.low_stock_threshold) || 5
+    }));
+
+    res.json({
+      success: true,
+      data: {
+        products: processedProducts,
+        pagination: {
+          total: count,
+          page: parseInt(page),
+          limit: parseInt(limit),
+          totalPages: Math.ceil(count / limit)
+        }
+      }
+    });
+
+  } catch (error) {
+    logger.error('Error in getAvailableProductsEnhanced:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to fetch available products',
+      error: error.message
+    });
+  }
+};
+
+/**
+ * Check stock availability for multiple products
+ */
+exports.checkStockAvailabilityEnhanced = async (req, res) => {
+  try {
+    const { items } = req.body;
+
+    if (!items || !Array.isArray(items)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Items array is required'
+      });
+    }
+
+    const stockCheck = [];
+
+    for (const item of items) {
+      const product = await Product.findByPk(item.product_id, {
+        attributes: [
+          'id', 'name', 'sku', 'stock_quantity', 'stock_status',
+          'is_stock_managed', 'minimum_order_quantity', 'maximum_order_quantity',
+          'is_visible_in_pos'
+        ]
+      });
+
+      if (!product) {
+        stockCheck.push({
+          product_id: item.product_id,
+          available: false,
+          reason: 'Product not found'
+        });
+        continue;
+      }
+
+      const canOrder = product.canOrderQuantity(item.quantity);
+      const stockInfo = {
+        product_id: item.product_id,
+        product_name: product.name,
+        requested_quantity: item.quantity,
+        available_quantity: product.stock_quantity,
+        stock_status: product.stock_status,
+        available: canOrder,
+        reason: canOrder ? 'Available' : this.getStockUnavailableReason(product, item.quantity)
+      };
+
+      stockCheck.push(stockInfo);
+    }
+
+    const allAvailable = stockCheck.every(item => item.available);
+
+    res.json({
+      success: true,
+      data: {
+        all_available: allAvailable,
+        items: stockCheck
+      }
+    });
+
+  } catch (error) {
+    logger.error('Error in checkStockAvailabilityEnhanced:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to check stock availability',
+      error: error.message
+    });
+  }
+};
+
+/**
+ * Get stock unavailable reason
+ */
+exports.getStockUnavailableReason = (product, requestedQuantity) => {
+  if (!product.is_visible_in_pos) return 'Product not available in POS';
+  if (product.stock_status === 'out_of_stock') return 'Out of stock';
+  if (product.stock_status === 'discontinued') return 'Product discontinued';
+  if (requestedQuantity < product.minimum_order_quantity) {
+    return `Minimum order quantity is ${product.minimum_order_quantity}`;
+  }
+  if (product.maximum_order_quantity && requestedQuantity > product.maximum_order_quantity) {
+    return `Maximum order quantity is ${product.maximum_order_quantity}`;
+  }
+  if (product.is_stock_managed && product.stock_quantity < requestedQuantity) {
+    return `Insufficient stock. Available: ${product.stock_quantity}`;
+  }
+  return 'Unknown reason';
+};
+
+/**
+ * Generate invoice for a transaction
+ */
+exports.generateInvoiceForTransaction = async (req, res) => {
+  try {
+    const { transactionId } = req.params;
+    const { dueDate, terms } = req.body;
+
+    const invoice = await EnhancedInvoiceService.generateInvoiceForTransaction(
+      transactionId,
+      {
+        dueDate: dueDate ? new Date(dueDate) : undefined,
+        terms,
+        created_by: req.user?.id || 1
+      }
+    );
+
+    res.status(201).json({
+      success: true,
+      message: 'Invoice generated successfully',
+      data: invoice
+    });
+
+  } catch (error) {
+    logger.error('Error in generateInvoiceForTransaction:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to generate invoice',
+      error: error.message
+    });
+  }
+};
+
+/**
+ * Get invoice for a transaction
+ */
+exports.getTransactionInvoice = async (req, res) => {
+  try {
+    const { transactionId } = req.params;
+
+    const invoice = await EnhancedInvoiceService.getInvoiceByTransactionId(transactionId);
+
+    if (!invoice) {
+      return res.status(404).json({
+        success: false,
+        message: 'Invoice not found for this transaction'
+      });
+    }
+
+    res.json({
+      success: true,
+      data: invoice
+    });
+
+  } catch (error) {
+    logger.error('Error in getTransactionInvoice:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to fetch invoice',
+      error: error.message
+    });
+  }
+};
+
+/**
+ * Get invoices with filters
+ */
+exports.getInvoices = async (req, res) => {
+  try {
+    const filters = req.query;
+    const result = await EnhancedInvoiceService.getInvoices(filters);
+
+    res.json({
+      success: true,
+      data: result.invoices,
+      pagination: result.pagination
+    });
+
+  } catch (error) {
+    logger.error('Error in getInvoices:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to fetch invoices',
+      error: error.message
+    });
+  }
+};
+
+/**
+ * Update invoice status
+ */
+exports.updateInvoiceStatus = async (req, res) => {
+  try {
+    const { invoiceId } = req.params;
+    const { status } = req.body;
+
+    const validStatuses = ['draft', 'sent', 'paid', 'overdue', 'cancelled'];
+    if (!validStatuses.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid invoice status'
+      });
+    }
+
+    const invoice = await EnhancedInvoiceService.updateInvoiceStatus(invoiceId, status);
+
+    res.json({
+      success: true,
+      message: 'Invoice status updated successfully',
+      data: invoice
+    });
+
+  } catch (error) {
+    logger.error('Error in updateInvoiceStatus:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to update invoice status',
       error: error.message
     });
   }

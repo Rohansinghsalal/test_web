@@ -3,6 +3,7 @@ import { Card, Button, Input } from '../ui';
 import { FiPlus, FiMinus, FiEdit3, FiRefreshCw, FiAlertTriangle, FiPackage, FiTrendingDown } from 'react-icons/fi';
 import { useSocket } from '../../context/SocketContext';
 import toast from 'react-hot-toast';
+import { formatProductPrice } from '../../utils/priceUtils';
 
 export default function InventoryManager() {
   const [products, setProducts] = useState([]);
@@ -319,7 +320,7 @@ export default function InventoryManager() {
                       </span>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                      ₹{(product.selling_price || product.mrp || 0).toFixed(2)}
+                      {formatProductPrice(product)}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm font-medium space-x-2">
                       <Button

@@ -12,7 +12,11 @@
     "setup": "./dev-setup.sh",
     "deploy": "./deploy.sh",
     "clean": "rm -rf dist node_modules",
-    "reinstall": "npm run clean && npm install"
+    "reinstall": "npm run clean && npm install",
+    "start": "node server.cjs",
+    "start:prod": "node server.cjs",
+    "build:prod": "vite build --mode production",
+    "serve": "npm run build:prod && npm run start:prod"
   },
   "dependencies": {
     "@headlessui/react": "^2.2.4",
@@ -28,7 +32,10 @@
     "axios": "^1.10.0",
     "classnames": "^2.5.1",
     "clsx": "^2.1.1",
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
     "framer-motion": "^12.23.3",
+    "http-proxy-middleware": "^2.0.9",
     "lucide-react": "^0.525.0",
     "react": "^18.3.1",
     "react-datepicker": "^8.4.0",

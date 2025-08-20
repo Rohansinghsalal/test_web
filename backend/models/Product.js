@@ -157,6 +157,78 @@ const Product = sequelize.define('Product', {
     type: DataTypes.STRING(255),
     allowNull: true
   },
+  // Stock control fields
+  is_stock_managed: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: true,
+    comment: 'Whether stock is managed for this product'
+  },
+  low_stock_threshold: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    defaultValue: 5,
+    comment: 'Minimum stock level before low stock alert'
+  },
+  is_out_of_stock: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+    comment: 'Whether product is currently out of stock'
+  },
+  stock_status: {
+    type: DataTypes.ENUM('in_stock', 'low_stock', 'out_of_stock', 'discontinued'),
+    allowNull: false,
+    defaultValue: 'in_stock',
+    comment: 'Current stock status of the product'
+  },
+  // Soft delete functionality
+  deleted_at: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    comment: 'Soft delete timestamp'
+  },
+  is_deleted: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+    comment: 'Soft delete flag'
+  },
+  // Visibility controls
+  is_visible_on_website: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: true,
+    comment: 'Whether product is visible on website'
+  },
+  is_visible_in_pos: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: true,
+    comment: 'Whether product is visible in POS system'
+  },
+  // Product management fields
+  last_stock_update: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    comment: 'Last time stock was updated'
+  },
+  stock_update_reason: {
+    type: DataTypes.STRING(255),
+    allowNull: true,
+    comment: 'Reason for last stock update'
+  },
+  minimum_order_quantity: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    defaultValue: 1,
+    comment: 'Minimum quantity that can be ordered'
+  },
+  maximum_order_quantity: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    comment: 'Maximum quantity that can be ordered (null = no limit)'
+  },
   created_at: {
     type: DataTypes.DATE,
     defaultValue: DataTypes.NOW
@@ -167,7 +239,29 @@ const Product = sequelize.define('Product', {
   }
 }, {
   tableName: 'products',
-  timestamps: false // Using created_at and updated_at instead
+  timestamps: false, // Using created_at and updated_at instead
+  hooks: {
+    beforeUpdate: (product) => {
+      // Update stock status based on quantity
+      if (product.changed('stock_quantity')) {
+        const quantity = product.stock_quantity || 0;
+        const threshold = product.low_stock_threshold || 5;
+
+        if (quantity === 0) {
+          product.stock_status = 'out_of_stock';
+          product.is_out_of_stock = true;
+        } else if (quantity <= threshold) {
+          product.stock_status = 'low_stock';
+          product.is_out_of_stock = false;
+        } else {
+          product.stock_status = 'in_stock';
+          product.is_out_of_stock = false;
+        }
+
+        product.last_stock_update = new Date();
+      }
+    }
+  }
 });
 
 // Define belongsTo associations (many-to-one)
@@ -226,5 +320,98 @@ WinsomeLaneBrandCategory.hasMany(Product, {
   foreignKey: 'winsomelane_category_id',
   as: 'winsomeLaneBrandCategoryProducts'
 });
+
+// Stock management methods
+Product.prototype.isAvailable = function() {
+  return !this.is_deleted &&
+         this.status === 'active' &&
+         this.stock_status !== 'discontinued' &&
+         (this.is_stock_managed ? this.stock_quantity > 0 : true);
+};
+
+Product.prototype.isVisibleOnWebsite = function() {
+  return this.isAvailable() && this.is_visible_on_website;
+};
+
+Product.prototype.isVisibleInPOS = function() {
+  return this.isAvailable() && this.is_visible_in_pos;
+};
+
+Product.prototype.canOrderQuantity = function(quantity) {
+  if (!this.isAvailable()) return false;
+
+  if (quantity < this.minimum_order_quantity) return false;
+  if (this.maximum_order_quantity && quantity > this.maximum_order_quantity) return false;
+
+  if (this.is_stock_managed && this.stock_quantity < quantity) return false;
+
+  return true;
+};
+
+Product.prototype.softDelete = function() {
+  return this.update({
+    is_deleted: true,
+    deleted_at: new Date(),
+    is_visible_on_website: false,
+    is_visible_in_pos: false
+  });
+};
+
+Product.prototype.restore = function() {
+  return this.update({
+    is_deleted: false,
+    deleted_at: null
+  });
+};
+
+// Static methods for querying
+Product.getAvailableProducts = function(options = {}) {
+  const { brand, includeOutOfStock = false, forWebsite = false, forPOS = false } = options;
+
+  const where = {
+    is_deleted: false,
+    status: 'active'
+  };
+
+  if (brand) {
+    where.brand = brand;
+  }
+
+  if (!includeOutOfStock) {
+    where.stock_status = { [require('sequelize').Op.ne]: 'out_of_stock' };
+  }
+
+  if (forWebsite) {
+    where.is_visible_on_website = true;
+  }
+
+  if (forPOS) {
+    where.is_visible_in_pos = true;
+  }
+
+  return Product.findAll({ where });
+};
+
+Product.getLowStockProducts = function(companyId = null) {
+  const where = {
+    is_deleted: false,
+    status: 'active',
+    is_stock_managed: true,
+    stock_status: 'low_stock'
+  };
+
+  return Product.findAll({ where });
+};
+
+Product.getOutOfStockProducts = function(companyId = null) {
+  const where = {
+    is_deleted: false,
+    status: 'active',
+    is_stock_managed: true,
+    stock_status: 'out_of_stock'
+  };
+
+  return Product.findAll({ where });
+};
 
 module.exports = Product;

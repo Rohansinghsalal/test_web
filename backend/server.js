@@ -46,57 +46,96 @@ const ensureDefaultAdmin = require('./utils/ensureDefaultAdmin');
 const app = express();
 const server = http.createServer(app);
 
-// CORS origins configuration function
+// CORS origins configuration function with enhanced production support
 const getAllowedOrigins = () => {
   const origins = [
+    // Development origins
     'http://localhost:3000',
     'http://localhost:3001',
-    'http://localhost:5173'
+    'http://localhost:5173',
+    'http://localhost:4173',  // Vite preview port
+    'http://localhost:4174',  // Alternative Vite preview port
+    'http://localhost:4175',  // Alternative Vite preview port
+    'http://localhost:4176',  // Alternative Vite preview port
+    'http://localhost:5174',  // Alternative Vite preview port
+    'http://localhost:5175',  // Alternative Vite preview port
+
+    // Production domains - Indikriti
+    'https://indikriti.com',
+    'http://indikriti.com',
+    'https://www.indikriti.com',
+    'http://www.indikriti.com',
+
+    // Admin panel specific paths
+    'https://indikriti.com/admin',
+    'http://indikriti.com/admin'
   ];
 
   // Add production domains from environment variables
   if (process.env.PRODUCTION_DOMAIN) {
-    origins.push(`https://${process.env.PRODUCTION_DOMAIN}`);
-    origins.push(`http://${process.env.PRODUCTION_DOMAIN}`);
+    const domain = process.env.PRODUCTION_DOMAIN;
+    origins.push(`https://${domain}`);
+    origins.push(`http://${domain}`);
+    origins.push(`https://www.${domain}`);
+    origins.push(`http://www.${domain}`);
+    console.log(`🌐 Added production domain: ${domain}`);
   }
 
   // Add additional production domains
   if (process.env.ADDITIONAL_DOMAINS) {
     const additionalDomains = process.env.ADDITIONAL_DOMAINS.split(',');
     additionalDomains.forEach(domain => {
-      origins.push(`https://${domain.trim()}`);
-      origins.push(`http://${domain.trim()}`);
+      const cleanDomain = domain.trim();
+      origins.push(`https://${cleanDomain}`);
+      origins.push(`http://${cleanDomain}`);
+      origins.push(`https://www.${cleanDomain}`);
+      origins.push(`http://www.${cleanDomain}`);
+      console.log(`🌐 Added additional domain: ${cleanDomain}`);
     });
   }
 
+  console.log('🔧 Allowed CORS origins:', origins);
   return origins;
 };
 
-// Set up Socket.io with enhanced CORS and configuration
+// Set up Socket.io with enhanced CORS and production configuration
 const io = socketIo(server, {
   cors: {
     origin: (origin, callback) => {
       const allowedOrigins = getAllowedOrigins();
 
-      // Allow requests with no origin
-      if (!origin) return callback(null, true);
-
-      if (allowedOrigins.includes(origin)) {
+      // Allow requests with no origin (for mobile apps, etc.)
+      if (!origin) {
+        console.log('✅ Socket.IO: Allowing request with no origin');
         return callback(null, true);
       }
 
-      console.warn(`🚫 Socket.io CORS blocked origin: ${origin}`);
+      if (allowedOrigins.includes(origin)) {
+        console.log(`✅ Socket.IO: Allowing origin: ${origin}`);
+        return callback(null, true);
+      }
+
+      console.warn(`🚫 Socket.IO CORS blocked origin: ${origin}`);
+      console.warn(`🔍 Allowed origins:`, allowedOrigins);
       return callback(new Error('Not allowed by CORS'), false);
     },
-    methods: ["GET", "POST", "PUT", "DELETE"],
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     credentials: true,
-    allowedHeaders: ["Content-Type", "Authorization"]
+    allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With"]
   },
-  transports: ['websocket', 'polling'],
+  // Enhanced transport configuration for production
+  transports: ['polling', 'websocket'], // Start with polling for better compatibility
   pingTimeout: 60000,
   pingInterval: 25000,
   upgradeTimeout: 30000,
-  allowEIO3: true
+  allowEIO3: true,
+  // Additional production settings
+  allowUpgrades: true,
+  perMessageDeflate: false, // Disable compression for better compatibility
+  httpCompression: false,
+  // Connection settings
+  maxHttpBufferSize: 1e6, // 1MB
+  connectTimeout: 45000
 });
 
 // Make io available globally for controllers

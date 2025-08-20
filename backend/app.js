@@ -33,8 +33,14 @@ app.use(express.urlencoded({ extended: true }));
 // Static files
 app.use('/uploads', express.static(path.join(__dirname, 'storage/uploads')));
 
-// API routes
-app.use('/api/v1', apiRoutes);
+// Development routes
+if (process.env.NODE_ENV === 'development') {
+  const devRoutes = require('./routes/development');
+  devRoutes(app);
+} else {
+  // API routes for production
+  app.use('/api/v1', apiRoutes);
+}
 
 // Default route
 app.get('/', (req, res) => {

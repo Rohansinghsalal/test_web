@@ -6,6 +6,16 @@
 
 module.exports = {
   up: async (queryInterface, Sequelize) => {
+    // Check if payment_methods table exists
+    const tableExists = await queryInterface.showAllTables().then(tables =>
+      tables.includes('payment_methods')
+    );
+
+    if (!tableExists) {
+      console.log('⚠️  payment_methods table does not exist, skipping seeder');
+      return;
+    }
+
     const paymentMethods = [
       {
         name: 'Cash',
@@ -90,7 +100,32 @@ module.exports = {
       }
     ];
 
-    await queryInterface.bulkInsert('payment_methods', paymentMethods, {});
+    // Insert payment methods one by one to handle duplicates gracefully
+    for (const paymentMethod of paymentMethods) {
+      try {
+        // Check if payment method already exists
+        const [existingMethods] = await queryInterface.sequelize.query(
+          'SELECT id FROM payment_methods WHERE code = :code',
+          {
+            replacements: { code: paymentMethod.code },
+            type: Sequelize.QueryTypes.SELECT
+          }
+        );
+
+        if (existingMethods.length === 0) {
+          // Insert only if it doesn't exist
+          await queryInterface.bulkInsert('payment_methods', [paymentMethod], {});
+          console.log(`✅ Inserted payment method: ${paymentMethod.name} (${paymentMethod.code})`);
+        } else {
+          console.log(`⚠️  Payment method already exists: ${paymentMethod.name} (${paymentMethod.code})`);
+        }
+      } catch (error) {
+        console.error(`❌ Failed to insert payment method ${paymentMethod.code}:`, error.message);
+        // Continue with next payment method instead of failing completely
+      }
+    }
+
+    console.log('✅ Payment methods seeding completed');
   },
 
   down: async (queryInterface, Sequelize) => {

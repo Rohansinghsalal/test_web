@@ -314,12 +314,53 @@ module.exports = {
 
     try {
       console.log('Seeding comprehensive products for Indikriti...');
-      
-      // Insert products
-      await queryInterface.bulkInsert('products', products);
-      
-      console.log(`Successfully seeded ${products.length} products for comprehensive testing!`);
-      
+
+      // Check if products table exists
+      const tableExists = await queryInterface.showAllTables().then(tables =>
+        tables.includes('products')
+      );
+
+      if (!tableExists) {
+        console.log('⚠️  products table does not exist, skipping seeder');
+        return;
+      }
+
+      // Insert products one by one to handle duplicates gracefully
+      let insertedCount = 0;
+      let skippedCount = 0;
+
+      for (const product of products) {
+        try {
+          // Check if product already exists
+          const [existingProducts] = await queryInterface.sequelize.query(
+            'SELECT id FROM products WHERE product_id = :product_id OR sku = :sku',
+            {
+              replacements: {
+                product_id: product.product_id,
+                sku: product.sku
+              },
+              type: Sequelize.QueryTypes.SELECT
+            }
+          );
+
+          if (existingProducts.length === 0) {
+            // Insert only if it doesn't exist
+            await queryInterface.bulkInsert('products', [product], {});
+            console.log(`✅ Inserted product: ${product.name} (${product.product_id})`);
+            insertedCount++;
+          } else {
+            console.log(`⚠️  Product already exists: ${product.name} (${product.product_id})`);
+            skippedCount++;
+          }
+        } catch (error) {
+          console.error(`❌ Failed to insert product ${product.product_id}:`, error.message);
+          skippedCount++;
+          // Continue with next product instead of failing completely
+        }
+      }
+
+      console.log(`✅ Products seeding completed! Inserted: ${insertedCount}, Skipped: ${skippedCount}`);
+
     } catch (error) {
       console.error('Error seeding comprehensive products:', error);
       throw error;

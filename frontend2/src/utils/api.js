@@ -2,8 +2,36 @@ import axios from 'axios';
 import * as analytics from './analyticsApi';
 import { createRetryableApiCall, isRetryableError } from './retryUtils';
 
-// API base URL - use mock mode for development
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001/api/v1';
+// API base URL with enhanced production support
+const getApiBaseUrl = () => {
+  // Use environment variable if available
+  if (import.meta.env.VITE_API_URL) {
+    console.log('🔧 Using configured API URL:', import.meta.env.VITE_API_URL);
+    return import.meta.env.VITE_API_URL;
+  }
+
+  // In production, construct URL from current origin
+  if (import.meta.env.PROD) {
+    const hostname = window.location.hostname;
+
+    // If running locally (preview mode), use localhost backend
+    if (hostname === 'localhost' || hostname === '127.0.0.1') {
+      console.log('🏠 Local preview mode, using localhost API');
+      return 'http://localhost:5001/api/v1';
+    }
+
+    // For production deployment, use same origin with /api/v1 path
+    const apiUrl = `${window.location.origin}/api/v1`;
+    console.log('🚀 Production deployment, using API URL:', apiUrl);
+    return apiUrl;
+  }
+
+  // Development fallback
+  console.log('🛠️ Development mode, using localhost API');
+  return 'http://localhost:5001/api/v1';
+};
+
+const API_BASE_URL = getApiBaseUrl();
 
 // This flag enables mock data mode when true (no real API calls)
 const USE_MOCK_DATA = false;

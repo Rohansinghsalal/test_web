@@ -35,13 +35,22 @@ class InventoryController {
       
       // Process products to add inventory-specific information
       const inventoryData = result.products.map(product => {
+        // Ensure price fields are numeric
+        const sellingPrice = parseFloat(product.selling_price) || 0;
+        const mrp = parseFloat(product.mrp) || 0;
+        const stockQuantity = parseInt(product.stock_quantity) || 0;
+
         const inventoryProduct = {
           ...product,
+          // Ensure numeric fields are properly typed
+          selling_price: sellingPrice,
+          mrp: mrp,
+          stock_quantity: stockQuantity,
           // Add inventory status indicators
-          isLowStock: product.stock_quantity <= 10 && product.stock_quantity > 0,
-          isOutOfStock: product.stock_quantity === 0,
+          isLowStock: stockQuantity <= 10 && stockQuantity > 0,
+          isOutOfStock: stockQuantity === 0,
           // Calculate inventory value
-          inventoryValue: (product.stock_quantity * (product.selling_price || product.mrp || 0)).toFixed(2),
+          inventoryValue: parseFloat((stockQuantity * (sellingPrice || mrp)).toFixed(2)),
           // Brand-specific category display
           categoryDisplay: this.getBrandSpecificCategoryDisplay(product),
           // Format dates

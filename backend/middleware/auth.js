@@ -7,12 +7,34 @@ const { User, Admin, Employee } = require('../models');
 const auth = async (req, res, next) => {
   try {
     // Get token from header
-    const token = req.header('Authorization')?.replace('Bearer ', '');
+    const authHeader = req.header('Authorization');
 
-    if (!token) {
+    if (!authHeader) {
+      return res.status(401).json({
+        success: false,
+        message: 'Access denied. No authorization header provided'
+      });
+    }
+
+    // Extract token from Bearer format
+    const token = authHeader.startsWith('Bearer ')
+      ? authHeader.slice(7)
+      : authHeader;
+
+    if (!token || token.trim() === '') {
       return res.status(401).json({
         success: false,
         message: 'Access denied. No token provided'
+      });
+    }
+
+    // Validate token format (basic JWT structure check)
+    const tokenParts = token.split('.');
+    if (tokenParts.length !== 3) {
+      console.error('Auth middleware error: Invalid token format - not a valid JWT');
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid token format'
       });
     }
 
